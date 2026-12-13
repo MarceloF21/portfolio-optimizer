@@ -1,40 +1,40 @@
-# Portfolio Optimizer – Modern Portfolio Theory
+# Portfolio risk optimization
 
-**Author:** Marcelo Farez  
-**Technologies:** Python, Pandas, NumPy, SciPy, SQLite, Matplotlib/Seaborn  
-**Domain:** Quantitative Finance, Portfolio Optimization, Risk Management
+**Marcelo Farez · Python, NumPy, SciPy, pandas and SQLite**
 
-### What it does
-Builds optimal stock portfolios using **Modern Portfolio Theory** (Markowitz).  
-Finds the best mix of 16 stocks across 8 sectors for **maximum Sharpe ratio** or **minimum volatility**.
+How much risk does an investor take when choosing a portfolio from 16 stocks across eight sectors? This study compares two allocation rules using the same historical returns and a 25% limit on each position.
 
-### Key Results
-- **Max Sharpe Ratio:** 1.853  
-- **Expected Annual Return:** 44.00%  
-- **Volatility:** 21.32%  
-- **Database:** 12,544 price records (3 years)  
-- **Efficient Frontier:** 42 optimized points  
-- **Risk metrics calculated:** VaR, Beta, Max Drawdown, Sortino Ratio
+[Portfolio](https://github.com/MarceloF21) · [Analysis code](portfolio_analyzer.py) · [Dependencies](requirements.txt)
 
-### Files in this repo
-- `portfolio_analyzer.py`        → Main optimization & analysis code  
-- `portfolio_analyzer.db`        → SQLite database with historical prices  
-- `portfolio_analysis_dashboard.png` → 6-panel performance charts  
-- `risk_analysis_detailed.png`   → Detailed risk metrics visuals  
-- `executive_summary.png`        → One-page project summary  
-- `requirements.txt`             → Python dependencies
+## Historical results
 
-### How to run (optional)
-1. `pip install -r requirements.txt`  
-2. Uncomment `analyzer.fetch_data()` in the script to download fresh data  
-3. Run `python portfolio_analyzer.py`
+| Maximum Sharpe allocation | In-sample estimate |
+|---|---:|
+| Annualized arithmetic return | 44.00% |
+| Annualized volatility | 21.32% |
+| Annual risk-free rate assumed | 4.50% |
+| Sharpe ratio | 1.853 |
 
-### Skills shown
-- Mean-variance optimization (SciPy SLSQP)  
-- Constrained portfolio allocation (max 25% per stock)  
-- Institutional risk metrics  
-- Professional data visualization  
-- SQLite database design
+The high return estimate reflects the same period used to choose the weights. It does not measure performance on unseen prices.
 
-Contact: marcelodavid1404@gmail.com  
-GitHub: github.com/MarceloF21/portfolio-optimizer
+## Method
+
+1. Load 12,544 price records from SQLite and calculate daily percentage returns.
+2. Estimate annualized mean returns and the covariance matrix.
+3. Use SciPy’s SLSQP solver to maximize the Sharpe ratio or minimize volatility. Weights sum to one, short positions are excluded and each holding is capped at 25%.
+4. Plot feasible portfolios along the efficient frontier. The original analysis reported 42 optimized points.
+
+## Interpretation
+
+A minimum-volatility portfolio depends on the covariance estimates. Maximizing the Sharpe ratio also depends on the estimated mean returns, which can change materially across sample periods. Beta here uses the equal-weight average of the selected stocks as its market proxy. It should not be read as beta relative to the S&P 500.
+
+## Run the analysis
+
+Use a fresh checkout with the bundled database and a Python virtual environment.
+
+```bash
+python -m pip install -r requirements.txt
+python portfolio_analyzer.py
+```
+
+The script prints risk measures and writes `efficient_frontier.png`. Refreshing prices changes the estimation window. For a stronger test, fit weights on an earlier window and compare them with equal weights on a later, untouched period.
