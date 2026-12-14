@@ -11,10 +11,10 @@ Features:
 - Historical data retrieval and storage (SQLite)
 - Portfolio optimization (Max Sharpe, Min Volatility)
 - Efficient Frontier generation
-- Risk metrics (VaR, Beta, Max Drawdown, Sortino Ratio)
+- Risk metrics (VaR, Beta, Max Drawdown)
 - Professional visualizations
 
-Requirements: pandas, numpy, yfinance, matplotlib, seaborn, scipy
+Requirements: pandas, numpy, yfinance, matplotlib, scipy
 ================================================================================
 """
 
@@ -23,13 +23,12 @@ import numpy as np
 import sqlite3
 from datetime import datetime, timedelta
 import matplotlib.pyplot as plt
-import seaborn as sns
+
 from scipy.optimize import minimize
-import warnings
-warnings.filterwarnings('ignore')
+
 
 # Configuration
-DB_PATH = 'portfolio_analyzer.db'
+DB_PATH = ':memory:'
 RISK_FREE_RATE = 0.045  # 4.5% annual
 
 class PortfolioAnalyzer:
@@ -111,7 +110,9 @@ class PortfolioAnalyzer:
         for ticker in self.ticker_list:
             try:
                 stock = yf.Ticker(ticker)
-                hist = stock.history(start=self.start_date, end=self.end_date)
+                hist = stock.history(start=self.start_date, end=self.end_date, auto_adjust=True, raise_errors=True)
+                if hist.empty or not np.isfinite(hist.Close).all() or (hist.Close <= 0).any():
+                    raise ValueError("Missing or invalid closing prices")
 
                 for date, row in hist.iterrows():
                     all_data.append((
@@ -121,7 +122,7 @@ class PortfolioAnalyzer:
                     ))
                 print(f"  ✓ {ticker}: {len(hist)} records")
             except Exception as e:
-                print(f"  ✗ {ticker}: {e}")
+                raise RuntimeError(f"Download failed for {ticker}") from e
 
         self.cursor.executemany('''
             INSERT OR REPLACE INTO stock_prices 
@@ -134,13 +135,17 @@ class PortfolioAnalyzer:
         query = f"""
             SELECT ticker, date, close_price 
             FROM stock_prices 
-            WHERE ticker IN ({','.join([''?'']*len(self.ticker_list))})
+            WHERE ticker IN ({','.join(['?']*len(self.ticker_list))})
             ORDER BY date
         """
         df = pd.read_sql(query, self.conn, params=self.ticker_list)
         df['date'] = pd.to_datetime(df['date'])
         self.prices = df.pivot(index='date', columns='ticker', values='close_price')
-        self.returns = self.prices.pct_change().dropna()
+        self.prices = self.prices.reindex(columns=self.ticker_list).sort_index()
+        if len(self.prices) < 2 or self.prices.isna().any().any():
+            raise ValueError("Incomplete price panel")
+        self.returns = self.prices.pct_change(fill_method=None).dropna()
+        print(f"Adjusted prices: {self.prices.index.min().date()} through {self.prices.index.max().date()}")
 
     def calculate_metrics(self):
         """Calculate comprehensive risk and return metrics."""
@@ -156,14 +161,14 @@ class PortfolioAnalyzer:
 
             # Beta
             cov = np.cov(stock_ret, market_returns)[0, 1]
-            beta = cov / np.var(market_returns)
+            beta = cov / market_returns.var()
 
             # VaR (95%)
             var_95 = np.percentile(stock_ret, 5)
 
             # Max Drawdown
             cumret = (1 + stock_ret).cumprod()
-            running_max = cumret.expanding().max()
+            running_max = cumret.cummax().clip(lower=1)
             max_dd = ((cumret - running_max) / running_max).min()
 
             # Sharpe Ratio
@@ -229,6 +234,8 @@ class PortfolioAnalyzer:
             result = minimize(port_vol, initial_weights, method='SLSQP',
                             bounds=bounds, constraints=constraints)
 
+        if not result.success:
+            raise RuntimeError(result.message)
         weights = result.x
         port_ret = np.sum(annual_ret * weights)
         port_vol = np.sqrt(np.dot(weights.T, np.dot(cov_matrix, weights)))
@@ -248,9 +255,9 @@ class PortfolioAnalyzer:
         n = len(self.ticker_list)
 
         min_vol_result = self.optimize_portfolio('volatility')
-        max_ret = annual_ret.max()
+        max_ret = annual_ret.nlargest(4).mean()
 
-        target_returns = np.linspace(min_vol_result['expected_return'], max_ret * 0.95, n_points)
+        target_returns = np.linspace(min_vol_result['expected_return'], max_ret, n_points)
         frontier = []
 
         for target in target_returns:
@@ -306,7 +313,7 @@ class PortfolioAnalyzer:
                   c='lime', s=300, marker='*', label='Min Volatility')
 
         ax.set_xlabel('Volatility')
-        ax.set_ylabel('Expected Return')
+        ax.set_ylabel('In-sample annualized arithmetic return')
         ax.set_title('Efficient Frontier')
         ax.legend()
         ax.grid(True, alpha=0.3)
@@ -331,7 +338,7 @@ if __name__ == "__main__":
     # Initialize and run analysis
     analyzer = PortfolioAnalyzer(universe)
     analyzer.initialize_database()
-    # analyzer.fetch_data()  # Uncomment to download fresh data
+    analyzer.fetch_data()
     analyzer.load_data()
 
     # Calculate metrics

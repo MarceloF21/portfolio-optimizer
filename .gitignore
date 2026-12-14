@@ -1,0 +1,4 @@
+*.db
+*.png
+__pycache__/
+.venv/
